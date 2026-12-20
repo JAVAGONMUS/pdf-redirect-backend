@@ -10,6 +10,17 @@ const PORT = process.env.PORT || 3000;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "cambia-este-token";
 const SITE_URL = (process.env.SITE_URL || "https://tu-servicio.onrender.com").replace(/\/+$/, "");
 
+// Atributos de búsqueda / metadatos del documento (configurables por entorno en Render)
+const DOC_META = {
+  correlativo: process.env.DOC_CORRELATIVO || "45691",
+  oportunidad: process.env.DOC_OPORTUNIDAD || "1-S09SMZN",
+  cliente: process.env.DOC_CLIENTE || "WESTERLY WIND S.A.",
+  registro: process.env.DOC_REGISTRO || "90457",
+  folio: process.env.DOC_FOLIO || "132",
+  libro: process.env.DOC_LIBRO || "184",
+  tarjeta: process.env.DOC_TARJETA || "4966646522147382",
+};
+
 const PUBLIC_DIR = path.join(__dirname, "public");
 const STORAGE_DIR = path.join(__dirname, "storage");
 
@@ -26,6 +37,27 @@ app.use(
     crossOriginResourcePolicy: { policy: "cross-origin" },
   })
 );
+
+function escapeHtml(value = "") {
+  return String(value)
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """)
+    .replace(/'/g, "'");
+}
+
+function buildSearchSummary() {
+  return (
+    `Correlativo Finiquito: ${DOC_META.correlativo} ` +
+    `No. Oportunidad: ${DOC_META.oportunidad} ` +
+    `Cliente: ${DOC_META.cliente}, ` +
+    `No. REGISTRO: ${DOC_META.registro} ` +
+    `FOLIO:${DOC_META.folio} ` +
+    `LIBRO:${DOC_META.libro} ` +
+    `No. Tarjeta Préstamo: ${DOC_META.tarjeta}`
+  );
+}
 
 function getActivePdf() {
   if (fs.existsSync(ACTIVE_PDF)) {
@@ -84,7 +116,7 @@ app.get("/sitemap.xml", (req, res) => {
 </urlset>`);
 });
 
-// Ruta principal: PDF directo para usuarios, HTML con metadatos para bots
+// Ruta principal: PDF directo para usuarios, HTML enriquecido con datos para bots
 app.all("/", (req, res) => {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return res.status(405).send("Método no permitido");
@@ -92,21 +124,51 @@ app.all("/", (req, res) => {
 
   const ua = req.get("user-agent") || "";
   if (req.method === "GET" && isSearchBot(ua)) {
+    const summary = buildSearchSummary();
+    const safeSummary = escapeHtml(summary);
+    const safeUrl = escapeHtml(`${SITE_URL}/`);
+    const safeCliente = escapeHtml(DOC_META.cliente);
+    const safeCorrelativo = escapeHtml(DOC_META.correlativo);
+
+    const jsonLd = {
+      "@context": "https://schema.org",
+      "@type": "DigitalDocument",
+      name: `Finiquito ${DOC_META.correlativo} - ${DOC_META.cliente}`,
+      description: summary,
+      identifier: DOC_META.correlativo,
+      url: `${SITE_URL}/pdf`,
+      encodingFormat: "application/pdf",
+    };
+
     return res.status(200).send(`<!doctype html>
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <title>Documento PDF - Finiquito</title>
-  <meta name="description" content="Consulta en línea del documento PDF oficial." />
-  <meta property="og:title" content="Documento PDF" />
-  <meta property="og:description" content="Consulta en línea del documento PDF oficial." />
+  <meta name="robots" content="index,follow" />
+  <link rel="canonical" href="${safeUrl}" />
+  <title>Finiquito ${safeCorrelativo} - ${safeCliente}</title>
+  <meta name="description" content="${safeSummary}" />
+  <meta property="og:title" content="Finiquito ${safeCorrelativo} - ${safeCliente}" />
+  <meta property="og:description" content="${safeSummary}" />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="${SITE_URL}/" />
+  <meta property="og:url" content="${safeUrl}" />
+  <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
 </head>
 <body>
-  <h1>Documento PDF</h1>
-  <p>Consulta en línea del documento PDF oficial.</p>
-  <a href="/pdf">Ver documento PDF</a>
+  <main>
+    <h1>Finiquito ${safeCorrelativo} - ${safeCliente}</h1>
+    <p>${safeSummary}</p>
+    <ul>
+      <li>Correlativo Finiquito: ${escapeHtml(DOC_META.correlativo)}</li>
+      <li>No. Oportunidad: ${escapeHtml(DOC_META.oportunidad)}</li>
+      <li>Cliente: ${safeCliente}</li>
+      <li>No. REGISTRO: ${escapeHtml(DOC_META.registro)}</li>
+      <li>FOLIO: ${escapeHtml(DOC_META.folio)}</li>
+      <li>LIBRO: ${escapeHtml(DOC_META.libro)}</li>
+      <li>No. Tarjeta Préstamo: ${escapeHtml(DOC_META.tarjeta)}</li>
+    </ul>
+    <a href="${escapeHtml(`${SITE_URL}/pdf`)}">Ver documento PDF</a>
+  </main>
 </body>
 </html>`);
   }
