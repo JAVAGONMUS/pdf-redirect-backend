@@ -8,7 +8,12 @@ const path = require("path");
 const app = express();
 const PORT = process.env.PORT || 3000;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "cambia-este-token";
-const SITE_URL = (process.env.SITE_URL || "https://tu-servicio.onrender.com").replace(/\/+$/, "");
+const SITE_URL = (
+  process.env.SITE_URL || "https://tu-servicio.onrender.com"
+).replace(/\/+$/, "");
+
+// Evita ETags obsoletos en respuestas dinámicas/PDF
+app.set("etag", false);
 
 // Atributos de búsqueda / metadatos del documento (configurables por entorno en Render)
 const DOC_META = {
@@ -39,12 +44,12 @@ app.use(
 );
 
 function escapeHtml(value = "") {
-  return String(value)
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """)
-    .replace(/'/g, "'");
+return String(value)
+.replace(/&/g, "&amp;")
+.replace(/</g, "&lt;")
+.replace(/>/g, "&gt;")
+.replace(/"/g, "&quot;")
+.replace(/'/g, "&#39;");
 }
 
 function buildSearchSummary() {
@@ -61,10 +66,18 @@ function buildSearchSummary() {
 
 function getActivePdf() {
   if (fs.existsSync(ACTIVE_PDF)) {
-    return { filePath: ACTIVE_PDF, downloadName: "documento.pdf" };
+    return {
+      source: "storage",
+      filePath: ACTIVE_PDF,
+      downloadName: "documento.pdf",
+    };
   }
   if (fs.existsSync(FALLBACK_PDF)) {
-    return { filePath: FALLBACK_PDF, downloadName: FALLBACK_PDF_NAME };
+    return {
+      source: "public",
+      filePath: FALLBACK_PDF,
+      downloadName: FALLBACK_PDF_NAME,
+    };
   }
   return null;
 }
@@ -83,7 +96,10 @@ function sendPdf(req, res) {
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `inline; filename="${pdf.downloadName}"`);
   res.setHeader("Content-Length", stat.size);
-  res.setHeader("Cache-Control", "public, max-age=300");
+  res.setHeader("Last-Modified", stat.mtime.toUTCString());
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
 
   if (req.method === "HEAD") {
     return res.status(200).end();
@@ -182,6 +198,27 @@ app.all("/pdf", (req, res) => {
     return res.status(405).send("Método no permitido");
   }
   return sendPdf(req, res);
+});
+
+// Diagnóstico protegido: confirma qué PDF está activo y su peso/fecha
+app.get("/admin/pdf-info", (req, res) => {
+  const auth = req.get("authorization") || "";
+  if (auth !== `Bearer ${ADMIN_TOKEN}`) {
+    return res.status(401).json({ error: "No autorizado" });
+  }
+
+  const pdf = getActivePdf();
+  if (!pdf) {
+    return res.status(404).json({ error: "No hay PDF disponible." });
+  }
+
+  const stat = fs.statSync(pdf.filePath);
+  return res.json({
+    source: pdf.source,
+    fileName: pdf.downloadName,
+    bytes: stat.size,
+    modifiedAt: stat.mtime.toISOString(),
+  });
 });
 
 // Subida / reemplazo del PDF protegido por token
