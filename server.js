@@ -30,7 +30,7 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const STORAGE_DIR = path.join(__dirname, "storage");
 
 const ACTIVE_PDF = path.join(STORAGE_DIR, "documento.pdf");
-const FALLBACK_PDF_NAME = "ilide.info-finiquito-imelda-prado-.pdf";
+const FALLBACK_PDF_NAME = "ilide.info-finiquito-WESTERLY.pdf";
 const FALLBACK_PDF = path.join(PUBLIC_DIR, FALLBACK_PDF_NAME);
 
 fs.mkdirSync(STORAGE_DIR, { recursive: true });
@@ -44,12 +44,12 @@ app.use(
 );
 
 function escapeHtml(value = "") {
-return String(value)
-.replace(/&/g, "&amp;")
-.replace(/</g, "&lt;")
-.replace(/>/g, "&gt;")
-.replace(/"/g, "&quot;")
-.replace(/'/g, "&#39;");
+  return String(value)
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """)
+    .replace(/'/g, "'");
 }
 
 function buildSearchSummary() {
